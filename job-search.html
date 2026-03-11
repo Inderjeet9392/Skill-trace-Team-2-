@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Job Search – Skill Trace</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<nav class="navbar">
+  <a class="nav-logo" href="index.html"><span>⬡ Skill Trace</span></a>
+  <div class="nav-actions">
+    <button class="theme-toggle">🌙</button>
+  </div>
+</nav>
+
+<div class="dashboard-wrap">
+  <aside class="sidebar">
+    <div class="sidebar-user">
+      <div class="sidebar-avatar" id="sidebar-avatar">A</div>
+      <div class="sidebar-name" id="sidebar-name">Loading...</div>
+      <div class="sidebar-role" id="sidebar-role">👤 Candidate</div>
+    </div>
+    <nav class="sidebar-nav">
+      <div class="sidebar-label">Main Menu</div>
+      <a href="candidate-dashboard.html"><span class="nav-icon">🏠</span> Dashboard</a>
+      <a href="edit-profile.html"><span class="nav-icon">✏️</span> Edit Profile</a>
+      <a href="job-search.html" class="active"><span class="nav-icon">🔍</span> Job Search</a>
+      <a href="my-applications.html"><span class="nav-icon">📋</span> My Applications</a>
+      <a href="resume-score.html"><span class="nav-icon">📊</span> Resume Score</a>
+      <div class="sidebar-label">Account</div>
+      <a href="edit-profile.html"><span class="nav-icon">⚙️</span> Settings</a>
+    </nav>
+    <div class="sidebar-logout">
+      <a href="#" id="logout-btn"><span>🚪</span> Logout</a>
+    </div>
+  </aside>
+
+  <main class="main-content">
+    <div class="page-header">
+      <h1>Job Search 🔍</h1>
+      <p>Explore verified job openings and apply with your Skill Trace profile.</p>
+    </div>
+
+    <!-- Search Bar -->
+    <div class="search-bar">
+      <span class="search-icon">🔍</span>
+      <input type="text" id="job-search-input" placeholder="Search jobs by title, company or skill..." oninput="filterJobs()" />
+    </div>
+
+    <!-- Filter Tags -->
+    <div style="display:flex;gap:8px;margin-bottom:24px;flex-wrap:wrap" id="filter-tags">
+      <button class="skill-tag" style="cursor:pointer;padding:6px 14px" onclick="setFilter('')">All Jobs</button>
+    </div>
+
+    <!-- Recommended Banner -->
+    <div id="recommended-banner" style="background:rgba(249,115,22,0.08);border:1px solid rgba(249,115,22,0.2);border-radius:12px;padding:16px 20px;margin-bottom:24px;display:none">
+      <div style="font-size:0.82rem;color:var(--orange);font-weight:700;margin-bottom:6px">✨ RECOMMENDED FOR YOU</div>
+      <div id="recommended-list"></div>
+    </div>
+
+    <!-- Jobs Grid -->
+    <div class="jobs-grid" id="jobs-grid"></div>
+
+    <!-- Empty state -->
+    <div id="empty-jobs" class="empty-state hidden">
+      <div class="empty-icon">🔍</div>
+      <h3>No Jobs Found</h3>
+      <p>Try a different search term or check back later.</p>
+    </div>
+
+  </main>
+</div>
+
+<!-- Apply Success Modal -->
+<div class="modal-overlay" id="apply-modal">
+  <div class="modal">
+    <div style="text-align:center;padding:20px">
+      <div style="font-size:3rem;margin-bottom:16px">🎉</div>
+      <h2 style="margin-bottom:8px">Application Sent!</h2>
+      <p style="color:var(--text-muted)">Your application has been submitted. The recruiter will review your Skill Trace profile.</p>
+      <button class="btn btn-primary" style="margin-top:24px;padding:12px 32px" onclick="closeModal()">Great, Thanks!</button>
+    </div>
+  </div>
+</div>
+
+<script src="script.js"></script>
+<script>
+  const user = requireAuth('candidate');
+  let allJobs = [];
+  let activeFilter = '';
+
+  if (user) {
+    allJobs = getJobs();
+
+    // Build filter tags from unique skills
+    const allSkills = new Set();
+    allJobs.forEach(j => j.skills && j.skills.split(',').forEach(s => allSkills.add(s.trim())));
+    const tagsEl = document.getElementById('filter-tags');
+    allSkills.forEach(skill => {
+      const btn = document.createElement('button');
+      btn.className = 'skill-tag';
+      btn.style.cssText = 'cursor:pointer;padding:6px 14px';
+      btn.textContent = skill;
+      btn.onclick = () => setFilter(skill);
+      tagsEl.appendChild(btn);
+    });
+
+    // Recommended jobs
+    const userSkills = (user.profile && user.profile.skills) || [];
+    if (userSkills.length > 0) {
+      const recommended = allJobs.filter(job => {
+        const jobSkills = (job.skills || '').toLowerCase();
+        return userSkills.some(s => jobSkills.includes(s.toLowerCase()));
+      });
+      if (recommended.length > 0) {
+        document.getElementById('recommended-banner').style.display = 'block';
+        const rl = document.getElementById('recommended-list');
+        recommended.forEach(j => {
+          const span = document.createElement('span');
+          span.style.cssText = 'display:inline-block;background:rgba(249,115,22,0.15);color:var(--orange);padding:4px 12px;border-radius:100px;font-size:0.82rem;font-weight:600;margin:3px';
+          span.textContent = j.title + ' @ ' + j.company;
+          rl.appendChild(span);
+        });
+      }
+    }
+
+    renderJobs();
+  }
+
+  function setFilter(skill) {
+    activeFilter = skill;
+    renderJobs();
+  }
+
+  function filterJobs() { renderJobs(); }
+
+  function renderJobs() {
+    const query = (document.getElementById('job-search-input').value || '').toLowerCase();
+    const grid = document.getElementById('jobs-grid');
+    const emptyEl = document.getElementById('empty-jobs');
+    grid.innerHTML = '';
+
+    const apps = getApplications();
+    const filtered = allJobs.filter(job => {
+      const text = (job.title + job.company + job.skills + job.description).toLowerCase();
+      const matchQ = !query || text.includes(query);
+      const matchF = !activeFilter || (job.skills || '').toLowerCase().includes(activeFilter.toLowerCase());
+      return matchQ && matchF;
+    });
+
+    if (filtered.length === 0) {
+      emptyEl.classList.remove('hidden');
+      return;
+    }
+    emptyEl.classList.add('hidden');
+
+    filtered.forEach(job => {
+      const applied = apps.find(a => a.jobId === job.id && a.candidateEmail === user.email);
+      const skillTags = (job.skills || '').split(',').map(s =>
+        `<span class="skill-tag">${s.trim()}</span>`
+      ).join('');
+
+      const card = document.createElement('div');
+      card.className = 'job-card';
+      card.innerHTML = `
+        <div class="job-company">🏢 ${job.company}</div>
+        <div class="job-title">${job.title}</div>
+        <div class="job-meta">
+          <span>💼 ${job.experience}</span>
+          <span>📅 ${job.postedAt}</span>
+        </div>
+        <div class="skills-wrap">${skillTags}</div>
+        <div class="job-desc">${job.description}</div>
+        <div style="display:flex;gap:10px">
+          ${applied
+            ? `<button class="btn btn-sm" style="background:rgba(34,197,94,0.1);color:var(--success);cursor:default">✅ Applied</button>`
+            : `<button class="btn btn-primary btn-sm" onclick="applyJob('${job.id}', this)">🚀 Apply Now</button>`
+          }
+        </div>
+      `;
+      grid.appendChild(card);
+    });
+  }
+
+  function applyJob(jobId, btn) {
+    const success = applyToJob(jobId, user.email);
+    if (success) {
+      document.getElementById('apply-modal').classList.add('open');
+      btn.textContent = '✅ Applied';
+      btn.className = 'btn btn-sm';
+      btn.style.cssText = 'background:rgba(34,197,94,0.1);color:var(--success);cursor:default';
+      btn.disabled = true;
+    } else {
+      showToast('You already applied to this job.', 'error');
+    }
+  }
+
+  function closeModal() {
+    document.getElementById('apply-modal').classList.remove('open');
+  }
+</script>
+</body>
+</html>
